@@ -6,3 +6,8 @@ playwright-report/
 *.log
 *.tsbuildinfo
 .worktrees/
+/.superpowers/
+/cache/
+dist-electron/
+release/
+.electron-cache/

@@ -9,5 +9,10 @@
     "tsBuildInfoFile": "./node_modules/.cache/tsconfig.node.tsbuildinfo",
     "strict": true
   },
-  "include": ["vite.config.ts", "playwright.config.ts"]
+  "include": [
+    "vite.config.ts",
+    "tsup.config.ts",
+    "playwright.config.ts",
+    "playwright.desktop.config.ts"
+  ]
 }
