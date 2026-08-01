@@ -2,22 +2,78 @@
   "name": "minimal-snake-arcade",
   "private": true,
   "version": "1.0.0",
+  "description": "极简现代风格的 Phaser 贪吃蛇街机游戏",
+  "author": "Simon",
+  "main": "dist-electron/main.cjs",
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:desktop": "npm run build:electron && concurrently -k \"vite\" \"wait-on http://127.0.0.1:4173 && cross-env VITE_DEV_SERVER_URL=http://127.0.0.1:4173 electron .\"",
     "build": "tsc -b && vite build",
+    "build:electron": "tsc -p tsconfig.electron.json && tsup",
+    "build:all": "npm run build && npm run build:electron",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:desktop": "playwright test -c playwright.desktop.config.ts",
+    "generate:icons": "node scripts/generate-icons.mjs",
+    "validate:version": "node scripts/validate-version.mjs",
+    "pack:win": "npm run build:all && npm run generate:icons && electron-builder --dir --win --x64",
+    "build:release-artifacts": "electron-builder --prepackaged release/win-unpacked --win nsis --x64 && npm run package:portable && npm run checksums",
+    "package:portable": "node scripts/package-portable.mjs",
+    "checksums": "node scripts/generate-checksums.mjs",
+    "render:release-notes": "node scripts/render-release-notes.mjs",
+    "dist:win": "npm run pack:win && npm run build:release-artifacts"
   },
-  "dependencies": {
-    "phaser": "^3.90.0"
-  },
+  "dependencies": {},
   "devDependencies": {
     "@playwright/test": "^1.54.1",
+    "concurrently": "10.0.4",
+    "cross-env": "10.1.0",
+    "electron": "43.2.0",
+    "electron-builder": "26.15.3",
+    "png-to-ico": "3.0.2",
+    "phaser": "^3.90.0",
+    "sharp": "0.35.3",
+    "tsup": "8.5.1",
     "typescript": "^5.8.3",
     "vite": "^7.0.5",
-    "vitest": "^3.2.4"
+    "vitest": "^3.2.4",
+    "wait-on": "9.1.0"
+  },
+  "build": {
+    "appId": "com.simon.youshe",
+    "productName": "游蛇",
+    "asar": true,
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "executableName": "游蛇",
+      "artifactName": "YouShe-Setup-${version}-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "allowElevation": false,
+      "createDesktopShortcut": false,
+      "createStartMenuShortcut": true,
+      "shortcutName": "游蛇",
+      "deleteAppDataOnUninstall": false
+    }
   }
 }

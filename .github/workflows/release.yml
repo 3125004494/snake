@@ -1,0 +1,128 @@
+name: Release Windows desktop app
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      RELEASE_TAG: ${{ github.ref_name }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Validate tag version
+        run: npm run validate:version -- $env:RELEASE_TAG
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Install Playwright Chromium
+        run: npx playwright install chromium
+
+      - name: Run Web end-to-end tests
+        run: npm run test:e2e
+
+      - name: Package unpacked Windows app
+        run: npm run pack:win
+
+      - name: Build release artifacts
+        run: npm run build:release-artifacts
+
+      - name: Run desktop end-to-end tests
+        run: npm run test:desktop
+
+      - name: Verify Windows metadata and release artifacts
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          $package = Get-Content -LiteralPath "package.json" -Raw -Encoding utf8 | ConvertFrom-Json
+          $version = [string]$package.version
+          $expectedTag = "v$version"
+          if ($env:GITHUB_REF_NAME -cne $expectedTag) {
+            throw "Tag '$env:GITHUB_REF_NAME' does not match package version '$version'."
+          }
+
+          $productName = [string]([char]0x6E38) + [char]0x86C7
+          $appPath = "release/win-unpacked/$productName.exe"
+          if (-not (Test-Path -LiteralPath $appPath -PathType Leaf)) {
+            throw "Missing unpacked executable: $appPath"
+          }
+
+          $versionInfo = (Get-Item -LiteralPath $appPath).VersionInfo
+          if ($versionInfo.ProductName -cne $productName) {
+            throw "Unexpected product name '$($versionInfo.ProductName)'."
+          }
+
+          if ($versionInfo.FileVersion -notmatch '^(\d+)\.(\d+)\.(\d+)(?:\.\d+)?$') {
+            throw "Invalid executable file version '$($versionInfo.FileVersion)'."
+          }
+          $normalizedFileVersion = "$($Matches[1]).$($Matches[2]).$($Matches[3])"
+          if ($normalizedFileVersion -cne $version) {
+            throw "Executable file version '$($versionInfo.FileVersion)' does not match '$version'."
+          }
+
+          $setupName = "YouShe-Setup-$version-x64.exe"
+          $portableName = "YouShe-Portable-$version-x64.zip"
+          $checksumName = "SHA256SUMS.txt"
+          $assetNames = @($setupName, $portableName, $checksumName)
+          foreach ($assetName in $assetNames) {
+            $assetPath = Join-Path "release" $assetName
+            if (-not (Test-Path -LiteralPath $assetPath -PathType Leaf)) {
+              throw "Missing release asset: $assetPath"
+            }
+          }
+
+          $checksumPath = Join-Path "release" $checksumName
+          $checksumLines = Get-Content -LiteralPath $checksumPath
+          foreach ($assetName in @($setupName, $portableName)) {
+            $assetPath = Join-Path "release" $assetName
+            $expectedHash = (Get-FileHash -LiteralPath $assetPath -Algorithm SHA256).Hash.ToLowerInvariant()
+            $escapedName = [Regex]::Escape($assetName)
+            $matchingLines = @($checksumLines | Where-Object {
+              $_ -match "^([0-9A-Fa-f]{64})\s+\*?$escapedName$"
+            })
+            if ($matchingLines.Count -ne 1) {
+              throw "Expected exactly one SHA-256 entry for '$assetName'."
+            }
+            $actualHash = ([Regex]::Match(
+              $matchingLines[0],
+              '^([0-9A-Fa-f]{64})'
+            ).Groups[1].Value).ToLowerInvariant()
+            if ($actualHash -cne $expectedHash) {
+              throw "SHA-256 mismatch for '$assetName'."
+            }
+          }
+
+      - name: Create GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          npm run render:release-notes
+          $version = (Get-Content -LiteralPath "package.json" -Raw -Encoding utf8 | ConvertFrom-Json).version
+          $productName = [string]([char]0x6E38) + [char]0x86C7
+          gh release create $env:RELEASE_TAG `
+            "release/YouShe-Setup-$version-x64.exe" `
+            "release/YouShe-Portable-$version-x64.zip" `
+            "release/SHA256SUMS.txt" `
+            --verify-tag `
+            --title "$productName $env:RELEASE_TAG" `
+            --notes-file "release/release-notes.md"
